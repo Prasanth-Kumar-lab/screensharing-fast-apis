@@ -5,7 +5,7 @@ import string
 from datetime import datetime, timezone
 from bson import ObjectId
 from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 import json
 
@@ -37,6 +37,7 @@ from schemas import (
 from signaling import signaling_manager
 from transliterator import to_romanized, detect_indic_script
 from speech_transcriber import transcribe_audio_bytes
+from admin_dashboard import get_admin_html
 
 app = FastAPI(
     title="Screen Sharing & Remote Control Fast APIs",
@@ -90,6 +91,192 @@ async def health_check():
         "service": "Screen Sharing Fast APIs",
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
+
+# ==============================================================================
+# SUPER ADMIN COMMAND CENTER (PREMIUM WEB ADMIN PANEL)
+# ==============================================================================
+
+@app.get("/admin", response_class=HTMLResponse, summary="Super Admin Command Center UI")
+@app.get("/dashboard", response_class=HTMLResponse, summary="Super Admin Command Center UI")
+async def serve_admin_panel():
+    return HTMLResponse(content=get_admin_html(), status_code=200)
+
+@app.get("/api/admin/panel/overview", summary="Admin Panel aggregated metrics")
+async def get_admin_panel_overview():
+    try:
+        all_devs = await devices_collection.find({}).to_list(1000)
+        total_devs = len(all_devs)
+        
+        online_count = 0
+        charging_count = 0
+        active_calls_count = 0
+        bat_high = 0
+        bat_mid = 0
+        bat_low = 0
+
+        for d in all_devs:
+            code = d.get("deviceConnectionCode")
+            is_active_room = code in signaling_manager.active_rooms
+            is_online = is_active_room or d.get("isOnline") is True
+            if is_online:
+                online_count += 1
+            if d.get("isCharging") or d.get("isPlugged"):
+                charging_count += 1
+            if d.get("activeCall"):
+                active_calls_count += 1
+            
+            b_lvl = d.get("batteryLevel", 100)
+            if b_lvl > 70:
+                bat_high += 1
+            elif b_lvl >= 30:
+                bat_mid += 1
+            else:
+                bat_low += 1
+
+        total_users = len(await users_collection.find({}).to_list(1000))
+        total_masters = len(await admins_collection.find({}).to_list(1000))
+        total_notifs = len(await notifications_collection.find({}).to_list(2000))
+
+        return {
+            "success": True,
+            "stats": {
+                "totalDevices": total_devs,
+                "onlineDevices": online_count,
+                "chargingDevices": charging_count,
+                "totalUsers": total_users,
+                "totalMasters": total_masters,
+                "activeCalls": active_calls_count,
+                "totalNotifications": total_notifs,
+                "activeRooms": len(signaling_manager.active_rooms),
+                "batteryDistribution": {
+                    "high": bat_high,
+                    "medium": bat_mid,
+                    "low": bat_low,
+                    "charging": charging_count
+                }
+            },
+            "server": {
+                "status": "online",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "activeRooms": list(signaling_manager.active_rooms.keys())
+            }
+        }
+    except Exception as e:
+        return {"success": False, "message": str(e)}
+
+@app.get("/api/admin/panel/devices", summary="Admin Panel devices list")
+async def get_admin_panel_devices():
+    try:
+        devs = await devices_collection.find({}).to_list(1000)
+        res = []
+        for d in devs:
+            code = d.get("deviceConnectionCode")
+            is_online = code in signaling_manager.active_rooms or d.get("isOnline") is True
+            doc = serialize_doc(d)
+            doc["isOnline"] = is_online
+            res.append(doc)
+        return {"success": True, "devices": res}
+    except Exception as e:
+        return {"success": False, "devices": [], "message": str(e)}
+
+@app.get("/api/admin/panel/users", summary="Admin Panel users and masters list")
+async def get_admin_panel_users():
+    try:
+        users = await users_collection.find({}).to_list(1000)
+        masters = await admins_collection.find({}).to_list(1000)
+        return {
+            "success": True,
+            "users": [serialize_doc(u) for u in users],
+            "masters": [serialize_doc(m) for m in masters]
+        }
+    except Exception as e:
+        return {"success": False, "users": [], "masters": [], "message": str(e)}
+
+@app.get("/api/admin/panel/notifications", summary="Admin Panel recent notifications feed")
+async def get_admin_panel_notifications():
+    try:
+        docs = await notifications_collection.find({}).sort("createdAt", -1).to_list(100)
+        return {"success": True, "notifications": [serialize_doc(d) for d in docs]}
+    except Exception as e:
+        return {"success": False, "notifications": [], "message": str(e)}
+
+@app.post("/api/admin/panel/kick", summary="Force invalidate active session / kick device")
+async def kick_device_session(req: dict):
+    try:
+        phone = req.get("phoneNumber")
+        code = req.get("deviceConnectionCode")
+        role = req.get("role", "user")
+        new_session = str(uuid.uuid4())
+
+        if role == "master":
+            await admins_collection.update_many(
+                {"$or": [{"phoneNumber": phone}, {"_id": ObjectId(phone) if ObjectId.is_valid(phone) else None}]},
+                {"$set": {"currentSessionId": new_session, "updatedAt": datetime.now(timezone.utc)}}
+            )
+        else:
+            query = []
+            if phone:
+                query.append({"phoneNumber": phone})
+            if code:
+                query.append({"deviceConnectionCode": code})
+            if query:
+                await users_collection.update_many(
+                    {"$or": query},
+                    {"$set": {"currentSessionId": new_session, "updatedAt": datetime.now(timezone.utc)}}
+                )
+
+        if code and code in signaling_manager.active_rooms:
+            room = signaling_manager.active_rooms[code]
+            ws = room.get(role)
+            if ws:
+                try:
+                    await ws.send_json({"type": "session_replaced", "message": "Session invalidated by Administrator"})
+                    await ws.close(code=4001, reason="ADMIN_KICK")
+                except Exception:
+                    pass
+
+        return {"success": True, "message": f"Session for {code or phone} invalidated. Device forced to logout."}
+    except Exception as e:
+        return {"success": False, "message": str(e)}
+
+@app.post("/api/admin/panel/settings", summary="Update global app settings from admin panel")
+async def update_admin_panel_settings(req: dict):
+    try:
+        doc = {
+            "appLinks": {
+                "title": req.get("title", "Screen Sharing System"),
+                "subTitle": req.get("subTitle", "Connect & Share effortlessly"),
+                "applink": req.get("applink", "https://example.com/download"),
+                "buttonText": "Download Now"
+            },
+            "termsAndCondition": req.get("terms", ""),
+            "privacyPolicy": req.get("privacy", ""),
+            "updatedAt": datetime.now(timezone.utc)
+        }
+        await settings_collection.update_one(
+            {"_id": "app_settings"},
+            {"$set": doc},
+            upsert=True
+        )
+        return {"success": True, "message": "Settings updated successfully"}
+    except Exception as e:
+        return {"success": False, "message": str(e)}
+
+@app.delete("/api/admin/panel/device/{code}", summary="Delete device from admin panel")
+async def delete_admin_panel_device(code: str):
+    try:
+        clean_code = code.strip().upper()
+        await devices_collection.delete_one({"deviceConnectionCode": clean_code})
+        if clean_code in signaling_manager.active_rooms:
+            try:
+                for r, ws in list(signaling_manager.active_rooms[clean_code].items()):
+                    await ws.close(code=1000)
+                del signaling_manager.active_rooms[clean_code]
+            except Exception:
+                pass
+        return {"success": True, "message": f"Device {clean_code} deleted"}
+    except Exception as e:
+        return {"success": False, "message": str(e)}
 
 # ==============================================================================
 # 1. AUTHENTICATION & DYNAMIC OTP (Sent in response for UI Snackbar)
