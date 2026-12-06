@@ -31,7 +31,7 @@ except Exception:
 
 
 DEFAULT_PUBLIC_BASE_URL = os.getenv(
-    "PUBLIC_BASE_URL", "https://screensharing-fast-apis-1.onrender.com"
+    "PUBLIC_BASE_URL", "https://screensharing-fast-apis-ljg3.onrender.com"
 ).rstrip("/")
 
 

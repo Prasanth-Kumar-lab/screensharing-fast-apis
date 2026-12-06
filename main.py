@@ -1730,7 +1730,7 @@ async def download_transfer_file(file_id: str):
 #     country_iso = str(req.get("countryIso") or existing.get("countryIso") or "IN").strip().upper()
 #     number_type = str(req.get("numberType") or existing.get("numberType") or "local").strip().lower()
 #     sip_domain = str(req.get("sipDomain") or existing.get("sipDomain") or "phone.plivo.com").strip()
-#     public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-1.onrender.com").strip().rstrip("/")
+#     public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-ljg3.onrender.com").strip().rstrip("/")
 #     default_mode = str(req.get("defaultForwardingMode") or existing.get("defaultForwardingMode") or "all").strip().lower()
 
 #     new_plivo_cfg = {
@@ -1990,7 +1990,7 @@ async def save_admin_panel_twilio_config(req: dict):
     push_cred_sid = str(req.get("pushCredentialSid") if req.get("pushCredentialSid") is not None else existing.get("pushCredentialSid") or "").strip()
     country_iso = str(req.get("countryIso") or existing.get("countryIso") or "US").strip().upper()
     number_type = str(req.get("numberType") or existing.get("numberType") or "local").strip().lower()
-    public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-1.onrender.com").strip().rstrip("/")
+    public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-ljg3.onrender.com").strip().rstrip("/")
     default_mode = str(req.get("defaultForwardingMode") or existing.get("defaultForwardingMode") or "all").strip().lower()
 
     new_cfg = {
