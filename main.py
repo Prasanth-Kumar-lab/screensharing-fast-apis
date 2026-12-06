@@ -1,4 +1,5 @@
 import os
+import asyncio
 import uuid
 import random
 import string
@@ -691,10 +692,7 @@ async def connect_device(req: ConnectDeviceRequest, current=Depends(get_current_
             {"deviceConnectionCode": code},
             {"$set": {"masterId": master_id, "updatedAt": datetime.now(timezone.utc)}}
         )
-        try:
-            await ensure_master_twilio_identity(master_id)
-        except Exception:
-            pass
+        asyncio.create_task(ensure_master_twilio_identity(master_id))
     
     return {
         "success": True,
