@@ -149,6 +149,20 @@ def get_admin_html() -> str:
         <span id="badge-active-rooms" class="ml-auto text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-mono">0</span>
       </button>
 
+      <!-- [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+      <button onclick="switchTab('plivo')" id="nav-plivo" class="nav-btn w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl transition text-slate-400 hover:text-white hover:bg-white/5 border border-transparent">
+        <i data-lucide="phone-forwarded" class="w-5 h-5"></i>
+        <span>Plivo Call Forwarding</span>
+        <span id="badge-plivo-status" class="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono">Setup</span>
+      </button>
+      -->
+
+      <button onclick="switchTab('twilio')" id="nav-twilio" class="nav-btn w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl transition text-slate-400 hover:text-white hover:bg-white/5 border border-transparent">
+        <i data-lucide="phone-forwarded" class="w-5 h-5"></i>
+        <span>Twilio Call Forwarding</span>
+        <span id="badge-twilio-status" class="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono">Setup</span>
+      </button>
+
       <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl transition text-slate-400 hover:text-white hover:bg-white/5 border border-transparent">
         <i data-lucide="sliders" class="w-5 h-5"></i>
         <span>App Links & Config</span>
@@ -526,6 +540,150 @@ def get_admin_html() -> str:
         </div>
       </div>
 
+      <!-- ===================================================================== -->
+      <!-- [PLIVO COMMENTED OUT - SWITCHED TO TWILIO] -->
+      <!-- <div id="view-plivo" class="space-y-6 hidden">...</div> -->
+      <!-- ===================================================================== -->
+
+      <!-- ===================================================================== -->
+      <!-- VIEW 8: TWILIO VIRTUAL NUMBERS & MULTI-SIM CALL FORWARDING -->
+      <!-- ===================================================================== -->
+      <div id="view-twilio" class="space-y-6 hidden">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-base font-bold text-white mb-1">Twilio Programmable Voice Credentials</h3>
+            <p class="text-xs text-slate-400 mb-5">Enter Account SID &amp; Auth Token — TwiML App &amp; Voice API Key are auto-created on save</p>
+
+            <form onsubmit="saveTwilioConfig(event)" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Account SID</label>
+                  <input type="text" id="twilio-account-sid" placeholder="AC..." class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Auth Token</label>
+                  <input type="password" id="twilio-auth-token" placeholder="Enter Auth Token" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">API Key SID (Auto)</label>
+                  <input type="text" id="twilio-api-key-sid" placeholder="SK... (auto-created)" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">API Key Secret (Auto)</label>
+                  <input type="password" id="twilio-api-key-secret" placeholder="Auto-generated" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">TwiML App SID (Auto)</label>
+                  <input type="text" id="twilio-app-sid" placeholder="AP... (auto-created)" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">FCM Push Credential SID</label>
+                  <input type="text" id="twilio-push-cred-sid" placeholder="CR... (from Twilio Console)" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Country ISO</label>
+                  <input type="text" id="twilio-country" value="US" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Default Mode</label>
+                  <select id="twilio-mode" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white">
+                    <option value="all">All Calls (**21*)</option>
+                    <option value="no_answer">No Answer (**61*)</option>
+                    <option value="unreachable">Unreachable (**62*)</option>
+                    <option value="busy">Busy (**67*)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Public Webhook Base URL</label>
+                <input type="url" id="twilio-base-url" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+              </div>
+
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white font-bold text-xs glow-cyan flex items-center gap-2">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span>Save Twilio &amp; Sync Webhooks</span>
+              </button>
+            </form>
+          </div>
+
+          <div class="glass-card rounded-2xl p-6">
+            <h3 class="text-base font-bold text-white mb-1">Add / Assign Twilio Virtual Number</h3>
+            <p class="text-xs text-slate-400 mb-5">Pre-load Twilio numbers into the pool or pin directly to a User SIM slot</p>
+
+            <form onsubmit="addTwilioPoolNumber(event)" class="space-y-4">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Twilio Virtual Number (E.164)</label>
+                <input type="text" id="twilio-pool-number" placeholder="+15551234567" required class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono">
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">User Device Code (Optional)</label>
+                  <input type="text" id="twilio-pool-device-code" placeholder="Leave blank for auto-pool" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white font-mono uppercase">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">SIM Slot</label>
+                  <select id="twilio-pool-sim-slot" class="w-full bg-slate-900/90 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white">
+                    <option value="0">SIM 1 (Slot 0)</option>
+                    <option value="1">SIM 2 (Slot 1)</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs glow-emerald flex items-center gap-2">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                <span>Save Twilio Virtual Number</span>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-6">
+          <h3 class="text-base font-bold text-white mb-4">Multi-SIM Twilio Virtual Number Mappings</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-white/10">
+                <tr>
+                  <th class="pb-3 pr-4">Twilio Number</th>
+                  <th class="pb-3 pr-4">User Device</th>
+                  <th class="pb-3 pr-4">SIM Label / Carrier</th>
+                  <th class="pb-3 pr-4">USSD Rule</th>
+                  <th class="pb-3 pr-4">Status</th>
+                  <th class="pb-3">Action</th>
+                </tr>
+              </thead>
+              <tbody id="twilio-numbers-tbody" class="divide-y divide-white/5 text-slate-300"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-6">
+          <h3 class="text-base font-bold text-white mb-4">Recent Twilio Forwarded VoIP Calls</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="text-slate-400 border-b border-white/10">
+                <tr>
+                  <th class="pb-3 pr-4">Caller</th>
+                  <th class="pb-3 pr-4">SIM / Device</th>
+                  <th class="pb-3 pr-4">Master Identity</th>
+                  <th class="pb-3 pr-4">Status</th>
+                  <th class="pb-3">Duration</th>
+                </tr>
+              </thead>
+              <tbody id="twilio-calls-tbody" class="divide-y divide-white/5 text-slate-300"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
     </div>
   </main>
 
@@ -609,6 +767,8 @@ def get_admin_html() -> str:
         calls: 'Real-time Phone Call Intelligence',
         notifications: 'Captured Push Notifications Feed',
         signaling: 'WebRTC Signaling Room Inspector',
+        // plivo: 'Plivo Multi-SIM Call Forwarding',
+        twilio: 'Twilio Multi-SIM Call Forwarding',
         settings: 'Global Application Configuration'
       };
       document.getElementById('page-title').innerText = titles[tabId] || 'Admin Center';
@@ -619,6 +779,8 @@ def get_admin_html() -> str:
       if (tabId === 'calls') renderCallsGrid();
       if (tabId === 'notifications') fetchNotificationsFeed();
       if (tabId === 'signaling') fetchSignalingRooms();
+      // if (tabId === 'plivo') fetchPlivoData();
+      if (tabId === 'twilio') fetchTwilioData();
       if (tabId === 'settings') fetchSettingsData();
 
       lucide.createIcons();
@@ -1245,6 +1407,129 @@ def get_admin_html() -> str:
       if (msg && msg.trim()) {
         showToast("Broadcast message dispatched to all connected clients.");
       }
+    }
+
+    /* [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+    async function fetchPlivoData() { ... }
+    async function savePlivoConfig(ev) { ... }
+    async function addPlivoPoolNumber(ev) { ... }
+    async function deletePlivoNumber(num) { ... }
+    */
+
+    async function fetchTwilioData() {
+      try {
+        const res = await fetch('/api/admin/panel/twilio');
+        const data = await res.json();
+        if (!data.success) return;
+        const cfg = data.config || {};
+        document.getElementById('twilio-account-sid').value = cfg.accountSid || '';
+        document.getElementById('twilio-auth-token').value = cfg.authTokenMasked || '';
+        document.getElementById('twilio-api-key-sid').value = cfg.apiKeySid || '';
+        document.getElementById('twilio-api-key-secret').value = cfg.apiKeySecretMasked || '';
+        document.getElementById('twilio-app-sid').value = cfg.twimlAppSid || '';
+        document.getElementById('twilio-push-cred-sid').value = cfg.pushCredentialSid || '';
+        document.getElementById('twilio-country').value = cfg.countryIso || 'US';
+        document.getElementById('twilio-mode').value = cfg.defaultForwardingMode || 'all';
+        document.getElementById('twilio-base-url').value = cfg.publicBaseUrl || window.location.origin;
+
+        const badge = document.getElementById('badge-twilio-status');
+        if (cfg.configured) {
+          badge.innerText = 'Active';
+          badge.className = 'ml-auto text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono';
+        } else {
+          badge.innerText = 'Setup';
+          badge.className = 'ml-auto text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono';
+        }
+
+        const tbody = document.getElementById('twilio-numbers-tbody');
+        const nums = data.numbers || [];
+        tbody.innerHTML = nums.length ? nums.map(n => `
+          <tr>
+            <td class="py-3 pr-4 font-mono text-white font-semibold">${n.number || '-'}</td>
+            <td class="py-3 pr-4 font-mono text-brand-cyan">${n.deviceConnectionCode || 'Unassigned Pool'}</td>
+            <td class="py-3 pr-4">${n.simLabel || '-'} <span class="text-slate-500">${n.carrierName || ''}</span></td>
+            <td class="py-3 pr-4 font-mono text-[11px]">${n.ussdCode || '-'}</td>
+            <td class="py-3 pr-4">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${n.forwardingEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-300'}">
+                ${n.forwardingEnabled ? 'Forwarding ON' : (n.status || 'Assigned')}
+              </span>
+            </td>
+            <td class="py-3">
+              <button onclick="deleteTwilioNumber('${n.number}')" class="text-rose-400 hover:text-rose-300 font-semibold">Remove</button>
+            </td>
+          </tr>
+        `).join('') : '<tr><td colspan="6" class="py-6 text-center text-slate-500">No Twilio virtual numbers provisioned yet.</td></tr>';
+
+        const cbody = document.getElementById('twilio-calls-tbody');
+        const calls = data.calls || [];
+        cbody.innerHTML = calls.length ? calls.map(c => `
+          <tr>
+            <td class="py-3 pr-4 font-mono text-white">${c.fromNumber || '-'}</td>
+            <td class="py-3 pr-4">${c.simLabel || '-'} (${c.deviceConnectionCode || '-'})</td>
+            <td class="py-3 pr-4 font-mono text-[11px] text-slate-400">${c.masterIdentity || '-'}</td>
+            <td class="py-3 pr-4 uppercase text-[10px] font-bold">${c.status || '-'}</td>
+            <td class="py-3 font-mono">${c.durationSeconds || 0}s</td>
+          </tr>
+        `).join('') : '<tr><td colspan="5" class="py-6 text-center text-slate-500">No forwarded Twilio calls logged yet.</td></tr>';
+      } catch (e) {
+        console.error('Twilio load error:', e);
+      }
+    }
+
+    async function saveTwilioConfig(ev) {
+      ev.preventDefault();
+      try {
+        const res = await fetch('/api/admin/panel/twilio/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accountSid: document.getElementById('twilio-account-sid').value.trim(),
+            authToken: document.getElementById('twilio-auth-token').value.trim(),
+            apiKeySid: document.getElementById('twilio-api-key-sid').value.trim(),
+            apiKeySecret: document.getElementById('twilio-api-key-secret').value.trim(),
+            twimlAppSid: document.getElementById('twilio-app-sid').value.trim(),
+            pushCredentialSid: document.getElementById('twilio-push-cred-sid').value.trim(),
+            countryIso: document.getElementById('twilio-country').value.trim(),
+            defaultForwardingMode: document.getElementById('twilio-mode').value,
+            publicBaseUrl: document.getElementById('twilio-base-url').value.trim(),
+          })
+        });
+        const data = await res.json();
+        showToast(data.message || 'Twilio saved', data.success ? 'success' : 'error');
+        fetchTwilioData();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    async function addTwilioPoolNumber(ev) {
+      ev.preventDefault();
+      try {
+        const res = await fetch('/api/admin/panel/twilio/pool-number', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            number: document.getElementById('twilio-pool-number').value.trim(),
+            deviceConnectionCode: document.getElementById('twilio-pool-device-code').value.trim().toUpperCase(),
+            simSlot: parseInt(document.getElementById('twilio-pool-sim-slot').value || '0', 10),
+          })
+        });
+        const data = await res.json();
+        showToast(data.message || 'Twilio number added', data.success ? 'success' : 'error');
+        if (data.success) {
+          document.getElementById('twilio-pool-number').value = '';
+          fetchTwilioData();
+        }
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    async function deleteTwilioNumber(num) {
+      if (!confirm(`Remove virtual number mapping ${num}?`)) return;
+      await fetch(`/api/admin/panel/twilio/number/${encodeURIComponent(num)}`, { method: 'DELETE' });
+      showToast(`Removed ${num}`);
+      fetchTwilioData();
     }
   </script>
 </body>

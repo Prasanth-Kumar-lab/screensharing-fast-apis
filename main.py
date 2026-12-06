@@ -4,8 +4,8 @@ import random
 import string
 from datetime import datetime, timezone
 from bson import ObjectId
-from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, UploadFile, File, Form
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, UploadFile, File, Form, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 import json
 
@@ -20,6 +20,31 @@ from database import (
     settings_collection,
     plans_collection,
     notifications_collection,
+    # [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+    # plivo_numbers_collection,
+    # plivo_calls_collection,
+    twilio_numbers_collection,
+    twilio_calls_collection,
+)
+# from plivo_service import (
+#     build_ussd_code,
+#     ensure_master_sip_endpoint,
+#     ensure_plivo_application,
+#     format_e164,
+#     get_plivo_config,
+#     handle_plivo_answer_webhook,
+#     handle_plivo_status_webhook,
+#     provision_number_for_sim,
+# )
+from twilio_service import (
+    build_ussd_code,
+    ensure_master_twilio_identity,
+    ensure_twilio_infrastructure,
+    format_e164,
+    get_twilio_config,
+    handle_twilio_status_webhook,
+    handle_twilio_voice_webhook,
+    provision_number_for_sim,
 )
 from auth import create_access_token, get_current_user
 from schemas import (
@@ -650,6 +675,26 @@ async def connect_device(req: ConnectDeviceRequest, current=Depends(get_current_
         }},
         upsert=True
     )
+    # [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+    # if master_id:
+    #     await plivo_numbers_collection.update_many(
+    #         {"deviceConnectionCode": code},
+    #         {"$set": {"masterId": master_id, "updatedAt": datetime.now(timezone.utc)}}
+    #     )
+    #     try:
+    #         await ensure_master_sip_endpoint(master_id)
+    #     except Exception:
+    #         pass
+    # Link any SIM forwarding rules already provisioned for this user device to this Master (Twilio)
+    if master_id:
+        await twilio_numbers_collection.update_many(
+            {"deviceConnectionCode": code},
+            {"$set": {"masterId": master_id, "updatedAt": datetime.now(timezone.utc)}}
+        )
+        try:
+            await ensure_master_twilio_identity(master_id)
+        except Exception:
+            pass
     
     return {
         "success": True,
@@ -1502,6 +1547,521 @@ async def download_transfer_file(file_id: str):
     
     original_name = file_id.split("_", 1)[-1] if "_" in file_id else file_id
     return FileResponse(file_path, filename=original_name)
+
+
+# ==============================================================================
+# [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+# 10. PLIVO VIRTUAL NUMBERS, MULTI-SIM CALL FORWARDING & MASTER SIP
+# ==============================================================================
+
+# @app.post("/api/plivo/provision-sim", summary="Assign or buy a Plivo virtual number for a user SIM slot")
+# async def api_plivo_provision_sim(req: dict):
+#     device_code = str(req.get("deviceConnectionCode") or req.get("roomCode") or "").strip().upper()
+#     sim_slot = int(req.get("simSlot", 0) or 0)
+#     subscription_id = int(req.get("subscriptionId", -1) or -1)
+#     carrier_name = str(req.get("carrierName") or "SIM").strip()
+#     sim_label = str(req.get("simLabel") or f"SIM {sim_slot + 1}").strip()
+#     sim_phone_number = str(req.get("simPhoneNumber") or "").strip()
+#     forwarding_mode = str(req.get("forwardingMode") or "all").strip().lower()
+
+#     res = await provision_number_for_sim(
+#         device_code=device_code,
+#         sim_slot=sim_slot,
+#         subscription_id=subscription_id,
+#         carrier_name=carrier_name,
+#         sim_label=sim_label,
+#         sim_phone_number=sim_phone_number,
+#         forwarding_mode=forwarding_mode,
+#     )
+#     return res
+
+
+# @app.get("/api/plivo/my-sims/{device_code}", summary="Get assigned Plivo virtual numbers & forwarding state for user SIMs")
+# async def api_plivo_my_sims(device_code: str):
+#     code = device_code.strip().upper()
+#     cfg = await get_plivo_config()
+#     docs = await plivo_numbers_collection.find({"deviceConnectionCode": code}).to_list(20)
+#     dev = await devices_collection.find_one({"deviceConnectionCode": code})
+#     master_id = str((dev or {}).get("masterId") or "")
+#     return {
+#         "success": True,
+#         "configured": cfg["configured"],
+#         "masterConnected": bool(master_id),
+#         "sims": [serialize_doc(d) for d in docs],
+#     }
+
+
+# @app.post("/api/plivo/forwarding-state", summary="Report SIM call forwarding USSD activation state")
+# async def api_plivo_forwarding_state(req: dict):
+#     device_code = str(req.get("deviceConnectionCode") or "").strip().upper()
+#     sim_slot = int(req.get("simSlot", 0) or 0)
+#     enabled = bool(req.get("enabled", False))
+#     method = str(req.get("method") or "ussd_api").strip()
+#     status_msg = str(req.get("message") or "").strip()
+#     mode = str(req.get("forwardingMode") or "all").strip().lower()
+
+#     existing = await plivo_numbers_collection.find_one({
+#         "deviceConnectionCode": device_code,
+#         "simSlot": sim_slot,
+#     })
+#     if not existing:
+#         return {"success": False, "message": "No Plivo number assigned to this SIM slot yet."}
+
+#     num = existing.get("number", "")
+#     await plivo_numbers_collection.update_one(
+#         {"_id": existing["_id"]},
+#         {"$set": {
+#             "forwardingEnabled": enabled,
+#             "forwardingMethod": method,
+#             "forwardingMode": mode,
+#             "forwardingLastStatus": status_msg,
+#             "ussdCode": build_ussd_code(num, mode=mode, action="enable"),
+#             "disableUssdCode": build_ussd_code(num, mode=mode, action="disable"),
+#             "updatedAt": datetime.now(timezone.utc),
+#         }},
+#     )
+#     return {"success": True, "forwardingEnabled": enabled, "plivoNumber": num}
+
+
+# @app.get("/api/plivo/master-sip", summary="Get or provision Master Plivo SIP endpoint credentials")
+# async def api_plivo_master_sip(current=Depends(get_current_user)):
+#     master_id = current.get("sub") or current.get("phoneNumber") or ""
+#     return await ensure_master_sip_endpoint(str(master_id))
+
+
+# @app.post("/api/plivo/master-fcm", summary="Update Master FCM token for Plivo VoIP wake pushes")
+# async def api_plivo_master_fcm(req: dict, current=Depends(get_current_user)):
+#     master_id = current.get("sub")
+#     fcm_token = str(req.get("fcmToken") or "").strip()
+#     if not fcm_token:
+#         return {"success": False, "message": "fcmToken is required"}
+#     await admins_collection.update_one(
+#         {"$or": [
+#             {"_id": ObjectId(master_id) if ObjectId.is_valid(str(master_id)) else None},
+#             {"phoneNumber": current.get("phoneNumber")},
+#         ]},
+#         {"$set": {"fcmToken": fcm_token, "updatedAt": datetime.now(timezone.utc)}},
+#     )
+#     return {"success": True, "message": "Master FCM token updated"}
+
+
+# @app.get("/api/plivo/call-logs", summary="Get forwarded Plivo call history")
+# async def api_plivo_call_logs(device_code: str = "", limit: int = 50):
+#     query = {}
+#     if device_code.strip():
+#         query["deviceConnectionCode"] = device_code.strip().upper()
+#     docs = await plivo_calls_collection.find(query).sort("createdAt", -1).to_list(min(limit, 200))
+#     return {"success": True, "calls": [serialize_doc(d) for d in docs]}
+
+
+# async def _parse_plivo_webhook_body(request: Request) -> dict:
+#     content_type = (request.headers.get("content-type") or "").lower()
+#     data: dict = {}
+#     try:
+#         if "application/json" in content_type:
+#             parsed = await request.json()
+#             if isinstance(parsed, dict):
+#                 data.update(parsed)
+#         else:
+#             form = await request.form()
+#             data.update({k: v for k, v in form.items()})
+#     except Exception:
+#         pass
+#     for k, v in request.query_params.items():
+#         data.setdefault(k, v)
+#     return data
+
+
+# @app.post("/api/plivo/answer", summary="Plivo Voice Answer Webhook returning Dial XML")
+# @app.get("/api/plivo/answer")
+# @app.post("/plivo/answer")
+# @app.get("/plivo/answer")
+# async def plivo_answer_webhook(request: Request):
+#     form_data = await _parse_plivo_webhook_body(request)
+#     xml_body = await handle_plivo_answer_webhook(form_data, signaling_manager)
+#     return Response(content=xml_body, media_type="application/xml")
+
+
+# @app.post("/api/plivo/status", summary="Plivo Voice Hangup / Status Webhook")
+# @app.get("/api/plivo/status")
+# @app.post("/plivo/status")
+# @app.get("/plivo/status")
+# async def plivo_status_webhook(request: Request):
+#     form_data = await _parse_plivo_webhook_body(request)
+#     return await handle_plivo_status_webhook(form_data, signaling_manager)
+
+
+# @app.get("/api/admin/panel/plivo", summary="Admin Panel Plivo config, virtual numbers & call logs")
+# async def get_admin_panel_plivo():
+#     cfg = await get_plivo_config()
+#     nums = await plivo_numbers_collection.find({}).sort("updatedAt", -1).to_list(500)
+#     calls = await plivo_calls_collection.find({}).sort("createdAt", -1).to_list(100)
+#     masked_token = ""
+#     if cfg["authToken"]:
+#         masked_token = ("*" * max(len(cfg["authToken"]) - 4, 4)) + cfg["authToken"][-4:]
+#     return {
+#         "success": True,
+#         "config": {
+#             "authId": cfg["authId"],
+#             "hasAuthToken": bool(cfg["authToken"]),
+#             "authTokenMasked": masked_token,
+#             "appId": cfg["appId"],
+#             "countryIso": cfg["countryIso"],
+#             "numberType": cfg["numberType"],
+#             "sipDomain": cfg["sipDomain"],
+#             "publicBaseUrl": cfg["publicBaseUrl"],
+#             "defaultForwardingMode": cfg["defaultForwardingMode"],
+#             "configured": cfg["configured"],
+#         },
+#         "numbers": [serialize_doc(n) for n in nums],
+#         "calls": [serialize_doc(c) for c in calls],
+#     }
+
+
+# @app.post("/api/admin/panel/plivo/config", summary="Save Plivo credentials & auto-sync Application webhooks")
+# async def save_admin_panel_plivo_config(req: dict):
+#     settings_doc = await settings_collection.find_one({"_id": "app_settings"}) or {}
+#     existing = settings_doc.get("plivo") if isinstance(settings_doc.get("plivo"), dict) else {}
+
+#     auth_id = str(req.get("authId") if req.get("authId") is not None else existing.get("authId") or "").strip()
+#     raw_token = str(req.get("authToken") or "").strip()
+#     auth_token = existing.get("authToken", "") if (not raw_token or raw_token.startswith("*")) else raw_token
+#     app_id = str(req.get("appId") if req.get("appId") is not None else existing.get("appId") or "").strip()
+#     country_iso = str(req.get("countryIso") or existing.get("countryIso") or "IN").strip().upper()
+#     number_type = str(req.get("numberType") or existing.get("numberType") or "local").strip().lower()
+#     sip_domain = str(req.get("sipDomain") or existing.get("sipDomain") or "phone.plivo.com").strip()
+#     public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-1.onrender.com").strip().rstrip("/")
+#     default_mode = str(req.get("defaultForwardingMode") or existing.get("defaultForwardingMode") or "all").strip().lower()
+
+#     new_plivo_cfg = {
+#         "authId": auth_id,
+#         "authToken": auth_token,
+#         "appId": app_id,
+#         "countryIso": country_iso,
+#         "numberType": number_type,
+#         "sipDomain": sip_domain,
+#         "publicBaseUrl": public_base_url,
+#         "defaultForwardingMode": default_mode,
+#     }
+#     await settings_collection.update_one(
+#         {"_id": "app_settings"},
+#         {"$set": {"plivo": new_plivo_cfg, "updatedAt": datetime.now(timezone.utc)}},
+#         upsert=True,
+#     )
+
+#     synced_app_id = app_id
+#     sync_msg = "Plivo configuration saved."
+#     if auth_id and auth_token:
+#         ensured_id, err = await ensure_plivo_application()
+#         if ensured_id:
+#             synced_app_id = ensured_id
+#             sync_msg = f"Plivo credentials saved & Application '{ensured_id}' webhooks synced!"
+#         elif err:
+#             sync_msg = f"Saved credentials, but Plivo App sync reported: {err}"
+
+#     return {"success": True, "appId": synced_app_id, "message": sync_msg}
+
+
+# @app.post("/api/admin/panel/plivo/pool-number", summary="Add or assign a pre-purchased Plivo virtual number into pool")
+# async def add_admin_plivo_pool_number(req: dict):
+#     raw_num = str(req.get("number") or "").strip()
+#     num = format_e164(raw_num)
+#     if not num:
+#         return {"success": False, "message": "Valid phone number is required"}
+#     device_code = str(req.get("deviceConnectionCode") or "").strip().upper()
+#     sim_slot = int(req.get("simSlot", 0) or 0)
+#     sim_label = str(req.get("simLabel") or f"SIM {sim_slot + 1}").strip()
+
+#     doc = {
+#         "number": num,
+#         "status": "assigned" if device_code else "available",
+#         "deviceConnectionCode": device_code,
+#         "simSlot": sim_slot if device_code else 0,
+#         "simLabel": sim_label if device_code else "",
+#         "source": "manual_pool",
+#         "forwardingEnabled": False,
+#         "ussdCode": build_ussd_code(num, mode="all", action="enable"),
+#         "disableUssdCode": build_ussd_code(num, mode="all", action="disable"),
+#         "updatedAt": datetime.now(timezone.utc),
+#     }
+#     if device_code:
+#         dev = await devices_collection.find_one({"deviceConnectionCode": device_code})
+#         if dev and dev.get("masterId"):
+#             doc["masterId"] = str(dev["masterId"])
+
+#     await plivo_numbers_collection.update_one(
+#         {"number": num},
+#         {"$set": doc, "$setOnInsert": {"createdAt": datetime.now(timezone.utc)}},
+#         upsert=True,
+#     )
+#     return {"success": True, "number": num, "message": f"Plivo number {num} saved ({doc['status']})."}
+
+
+# @app.delete("/api/admin/panel/plivo/number/{number}", summary="Release / remove a Plivo number mapping")
+# async def delete_admin_plivo_number(number: str):
+#     clean = format_e164(number)
+#     await plivo_numbers_collection.delete_many({"$or": [{"number": clean}, {"number": number}]})
+#     return {"success": True, "message": f"Removed mapping for {clean or number}"}
+
+
+# ==============================================================================
+# 11. TWILIO VIRTUAL NUMBERS, MULTI-SIM CALL FORWARDING & MASTER VOICE SDK
+# ==============================================================================
+
+@app.post("/api/twilio/provision-sim", summary="Assign or buy a Twilio virtual number for a user SIM slot")
+async def api_twilio_provision_sim(req: dict):
+    device_code = str(req.get("deviceConnectionCode") or req.get("roomCode") or "").strip().upper()
+    sim_slot = int(req.get("simSlot", 0) or 0)
+    subscription_id = int(req.get("subscriptionId", -1) or -1)
+    carrier_name = str(req.get("carrierName") or "SIM").strip()
+    sim_label = str(req.get("simLabel") or f"SIM {sim_slot + 1}").strip()
+    sim_phone_number = str(req.get("simPhoneNumber") or "").strip()
+    forwarding_mode = str(req.get("forwardingMode") or "all").strip().lower()
+
+    return await provision_number_for_sim(
+        device_code=device_code,
+        sim_slot=sim_slot,
+        subscription_id=subscription_id,
+        carrier_name=carrier_name,
+        sim_label=sim_label,
+        sim_phone_number=sim_phone_number,
+        forwarding_mode=forwarding_mode,
+    )
+
+
+@app.get("/api/twilio/my-sims/{device_code}", summary="Get assigned Twilio virtual numbers & forwarding state for user SIMs")
+async def api_twilio_my_sims(device_code: str):
+    code = device_code.strip().upper()
+    cfg = await get_twilio_config()
+    docs = await twilio_numbers_collection.find({"deviceConnectionCode": code}).to_list(20)
+    dev = await devices_collection.find_one({"deviceConnectionCode": code})
+    master_id = str((dev or {}).get("masterId") or "")
+    return {
+        "success": True,
+        "configured": cfg["configured"],
+        "masterConnected": bool(master_id),
+        "sims": [serialize_doc(d) for d in docs],
+    }
+
+
+@app.post("/api/twilio/forwarding-state", summary="Report SIM call forwarding USSD activation state")
+async def api_twilio_forwarding_state(req: dict):
+    device_code = str(req.get("deviceConnectionCode") or "").strip().upper()
+    sim_slot = int(req.get("simSlot", 0) or 0)
+    enabled = bool(req.get("enabled", False))
+    method = str(req.get("method") or "ussd_api").strip()
+    status_msg = str(req.get("message") or "").strip()
+    mode = str(req.get("forwardingMode") or "all").strip().lower()
+
+    existing = await twilio_numbers_collection.find_one({
+        "deviceConnectionCode": device_code,
+        "simSlot": sim_slot,
+    })
+    if not existing:
+        return {"success": False, "message": "No Twilio number assigned to this SIM slot yet."}
+
+    num = existing.get("number", "")
+    await twilio_numbers_collection.update_one(
+        {"_id": existing["_id"]},
+        {"$set": {
+            "forwardingEnabled": enabled,
+            "forwardingMethod": method,
+            "forwardingMode": mode,
+            "forwardingLastStatus": status_msg,
+            "ussdCode": build_ussd_code(num, mode=mode, action="enable"),
+            "disableUssdCode": build_ussd_code(num, mode=mode, action="disable"),
+            "updatedAt": datetime.now(timezone.utc),
+        }},
+    )
+    return {"success": True, "forwardingEnabled": enabled, "virtualNumber": num}
+
+
+@app.get("/api/twilio/token", summary="Get Master Twilio Voice Access Token JWT & Client Identity")
+async def api_twilio_token(current=Depends(get_current_user)):
+    master_id = current.get("sub") or current.get("phoneNumber") or ""
+    return await ensure_master_twilio_identity(str(master_id))
+
+
+@app.post("/api/twilio/master-fcm", summary="Update Master FCM token for Twilio Voice push invites")
+async def api_twilio_master_fcm(req: dict, current=Depends(get_current_user)):
+    master_id = current.get("sub")
+    fcm_token = str(req.get("fcmToken") or "").strip()
+    if not fcm_token:
+        return {"success": False, "message": "fcmToken is required"}
+    await admins_collection.update_one(
+        {"$or": [
+            {"_id": ObjectId(master_id) if ObjectId.is_valid(str(master_id)) else None},
+            {"phoneNumber": current.get("phoneNumber")},
+        ]},
+        {"$set": {"fcmToken": fcm_token, "updatedAt": datetime.now(timezone.utc)}},
+    )
+    return {"success": True, "message": "Master FCM token updated"}
+
+
+@app.get("/api/twilio/call-logs", summary="Get forwarded Twilio call history")
+async def api_twilio_call_logs(device_code: str = "", limit: int = 50):
+    query = {}
+    if device_code.strip():
+        query["deviceConnectionCode"] = device_code.strip().upper()
+    docs = await twilio_calls_collection.find(query).sort("createdAt", -1).to_list(min(limit, 200))
+    return {"success": True, "calls": [serialize_doc(d) for d in docs]}
+
+
+async def _parse_twilio_webhook_body(request: Request) -> dict:
+    content_type = (request.headers.get("content-type") or "").lower()
+    data: dict = {}
+    try:
+        if "application/json" in content_type:
+            parsed = await request.json()
+            if isinstance(parsed, dict):
+                data.update(parsed)
+        else:
+            form = await request.form()
+            data.update({k: v for k, v in form.items()})
+    except Exception:
+        pass
+    for k, v in request.query_params.items():
+        data.setdefault(k, v)
+    return data
+
+
+@app.post("/api/twilio/voice", summary="Twilio Voice Webhook returning TwiML Dial Client XML")
+@app.get("/api/twilio/voice")
+@app.post("/twilio/voice")
+@app.get("/twilio/voice")
+async def twilio_voice_webhook(request: Request):
+    form_data = await _parse_twilio_webhook_body(request)
+    xml_body = await handle_twilio_voice_webhook(form_data, signaling_manager)
+    return Response(content=xml_body, media_type="application/xml")
+
+
+@app.post("/api/twilio/status", summary="Twilio Voice Dial/Status Callback Webhook")
+@app.get("/api/twilio/status")
+@app.post("/twilio/status")
+@app.get("/twilio/status")
+async def twilio_status_webhook(request: Request):
+    form_data = await _parse_twilio_webhook_body(request)
+    await handle_twilio_status_webhook(form_data, signaling_manager)
+    return Response(content='<?xml version="1.0" encoding="UTF-8"?><Response/>', media_type="application/xml")
+
+
+@app.get("/api/admin/panel/twilio", summary="Admin Panel Twilio config, virtual numbers & call logs")
+async def get_admin_panel_twilio():
+    cfg = await get_twilio_config()
+    nums = await twilio_numbers_collection.find({}).sort("updatedAt", -1).to_list(500)
+    calls = await twilio_calls_collection.find({}).sort("createdAt", -1).to_list(100)
+    masked_token = ("*" * max(len(cfg["authToken"]) - 4, 4)) + cfg["authToken"][-4:] if cfg["authToken"] else ""
+    masked_secret = ("*" * max(len(cfg["apiKeySecret"]) - 4, 4)) + cfg["apiKeySecret"][-4:] if cfg["apiKeySecret"] else ""
+    return {
+        "success": True,
+        "config": {
+            "accountSid": cfg["accountSid"],
+            "hasAuthToken": bool(cfg["authToken"]),
+            "authTokenMasked": masked_token,
+            "apiKeySid": cfg["apiKeySid"],
+            "apiKeySecretMasked": masked_secret,
+            "twimlAppSid": cfg["twimlAppSid"],
+            "pushCredentialSid": cfg["pushCredentialSid"],
+            "countryIso": cfg["countryIso"],
+            "numberType": cfg["numberType"],
+            "publicBaseUrl": cfg["publicBaseUrl"],
+            "defaultForwardingMode": cfg["defaultForwardingMode"],
+            "configured": cfg["configured"],
+        },
+        "numbers": [serialize_doc(n) for n in nums],
+        "calls": [serialize_doc(c) for c in calls],
+    }
+
+
+@app.post("/api/admin/panel/twilio/config", summary="Save Twilio credentials & auto-create TwiML App + API Key")
+async def save_admin_panel_twilio_config(req: dict):
+    settings_doc = await settings_collection.find_one({"_id": "app_settings"}) or {}
+    existing = settings_doc.get("twilio") if isinstance(settings_doc.get("twilio"), dict) else {}
+
+    account_sid = str(req.get("accountSid") if req.get("accountSid") is not None else existing.get("accountSid") or "").strip()
+    raw_token = str(req.get("authToken") or "").strip()
+    auth_token = existing.get("authToken", "") if (not raw_token or raw_token.startswith("*")) else raw_token
+
+    api_key_sid = str(req.get("apiKeySid") if req.get("apiKeySid") is not None else existing.get("apiKeySid") or "").strip()
+    raw_secret = str(req.get("apiKeySecret") or "").strip()
+    api_key_secret = existing.get("apiKeySecret", "") if (not raw_secret or raw_secret.startswith("*")) else raw_secret
+
+    twiml_app_sid = str(req.get("twimlAppSid") if req.get("twimlAppSid") is not None else existing.get("twimlAppSid") or "").strip()
+    push_cred_sid = str(req.get("pushCredentialSid") if req.get("pushCredentialSid") is not None else existing.get("pushCredentialSid") or "").strip()
+    country_iso = str(req.get("countryIso") or existing.get("countryIso") or "US").strip().upper()
+    number_type = str(req.get("numberType") or existing.get("numberType") or "local").strip().lower()
+    public_base_url = str(req.get("publicBaseUrl") or existing.get("publicBaseUrl") or "https://screensharing-fast-apis-1.onrender.com").strip().rstrip("/")
+    default_mode = str(req.get("defaultForwardingMode") or existing.get("defaultForwardingMode") or "all").strip().lower()
+
+    new_cfg = {
+        "accountSid": account_sid,
+        "authToken": auth_token,
+        "apiKeySid": api_key_sid,
+        "apiKeySecret": api_key_secret,
+        "twimlAppSid": twiml_app_sid,
+        "pushCredentialSid": push_cred_sid,
+        "countryIso": country_iso,
+        "numberType": number_type,
+        "publicBaseUrl": public_base_url,
+        "defaultForwardingMode": default_mode,
+    }
+    await settings_collection.update_one(
+        {"_id": "app_settings"},
+        {"$set": {"twilio": new_cfg, "updatedAt": datetime.now(timezone.utc)}},
+        upsert=True,
+    )
+
+    sync_msg = "Twilio configuration saved."
+    if account_sid and auth_token:
+        cfg_res, err = await ensure_twilio_infrastructure()
+        if err:
+            sync_msg = f"Saved credentials, but Twilio setup reported: {err}"
+        else:
+            sync_msg = f"Twilio synced! TwiML App={cfg_res.get('twimlAppSid', '')}, API Key={cfg_res.get('apiKeySid', '')}"
+
+    return {"success": True, "message": sync_msg}
+
+
+@app.post("/api/admin/panel/twilio/pool-number", summary="Add or assign an owned Twilio virtual number into pool")
+async def add_admin_twilio_pool_number(req: dict):
+    raw_num = str(req.get("number") or "").strip()
+    num = format_e164(raw_num)
+    if not num:
+        return {"success": False, "message": "Valid phone number is required"}
+    device_code = str(req.get("deviceConnectionCode") or "").strip().upper()
+    sim_slot = int(req.get("simSlot", 0) or 0)
+    sim_label = str(req.get("simLabel") or f"SIM {sim_slot + 1}").strip()
+
+    doc = {
+        "number": num,
+        "status": "assigned" if device_code else "available",
+        "deviceConnectionCode": device_code,
+        "simSlot": sim_slot if device_code else 0,
+        "simLabel": sim_label if device_code else "",
+        "source": "manual_pool",
+        "forwardingEnabled": False,
+        "ussdCode": build_ussd_code(num, mode="all", action="enable"),
+        "disableUssdCode": build_ussd_code(num, mode="all", action="disable"),
+        "updatedAt": datetime.now(timezone.utc),
+    }
+    if device_code:
+        dev = await devices_collection.find_one({"deviceConnectionCode": device_code})
+        if dev and dev.get("masterId"):
+            doc["masterId"] = str(dev["masterId"])
+
+    await twilio_numbers_collection.update_one(
+        {"number": num},
+        {"$set": doc, "$setOnInsert": {"createdAt": datetime.now(timezone.utc)}},
+        upsert=True,
+    )
+    return {"success": True, "number": num, "message": f"Twilio number {num} saved ({doc['status']})."}
+
+
+@app.delete("/api/admin/panel/twilio/number/{number}", summary="Release / remove a Twilio number mapping")
+async def delete_admin_twilio_number(number: str):
+    clean = format_e164(number)
+    await twilio_numbers_collection.delete_many({"$or": [{"number": clean}, {"number": number}]})
+    return {"success": True, "message": f"Removed mapping for {clean or number}"}
 
 
 if __name__ == "__main__":

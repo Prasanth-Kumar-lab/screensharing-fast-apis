@@ -347,6 +347,11 @@ support_collection = ResilientCollection("support")      # Support tickets
 settings_collection = ResilientCollection("settings")    # Terms, App links, Charges, etc.
 plans_collection = ResilientCollection("plans")          # Plans catalog
 notifications_collection = ResilientCollection("notifications") # Real-time user device notifications
+# [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+# plivo_numbers_collection = ResilientCollection("plivo_numbers") # Multi-SIM <-> Plivo virtual number mappings
+# plivo_calls_collection = ResilientCollection("plivo_calls")     # Plivo forwarded call logs
+twilio_numbers_collection = ResilientCollection("twilio_numbers") # Multi-SIM <-> Twilio virtual number mappings
+twilio_calls_collection = ResilientCollection("twilio_calls")     # Twilio forwarded call logs
 
 ALL_COLLECTIONS = [
     users_collection,
@@ -357,6 +362,10 @@ ALL_COLLECTIONS = [
     settings_collection,
     plans_collection,
     notifications_collection,
+    # plivo_numbers_collection,
+    # plivo_calls_collection,
+    twilio_numbers_collection,
+    twilio_calls_collection,
 ]
 
 
@@ -369,6 +378,13 @@ async def init_db_indexes():
         await otps_collection.create_index("phoneNumber")
         await notifications_collection.create_index("roomCode")
         await notifications_collection.create_index("deviceConnectionCode")
+        # [PLIVO COMMENTED OUT - SWITCHED TO TWILIO]
+        # await plivo_numbers_collection.create_index("number", unique=True)
+        # await plivo_numbers_collection.create_index("deviceConnectionCode")
+        # await plivo_calls_collection.create_index("callUuid")
+        await twilio_numbers_collection.create_index("number", unique=True)
+        await twilio_numbers_collection.create_index("deviceConnectionCode")
+        await twilio_calls_collection.create_index("callSid")
 
         # Initialize default settings if not exists
         existing_settings = await settings_collection.find_one({"_id": "app_settings"})
